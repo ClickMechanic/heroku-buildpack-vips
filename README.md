@@ -48,6 +48,15 @@ https://github.com/brandoncc/heroku-buildpack-vips
 VIPS_VERSION=x.y.z ./build.sh
 ```
 
+Every source archive is downloaded over HTTPS and the build fails unless it
+matches the SHA-256 pinned in [container/Dockerfile](./container/Dockerfile).
+When building a libvips version other than the pinned default, pass the
+SHA-256 of its release tarball:
+
+```sh
+VIPS_VERSION=x.y.z VIPS_SHA256=<sha256 of vips-x.y.z.tar.gz> ./build.sh
+```
+
 After building a tar file, it will be copied to the `build` directory. Then you should commit this changes to git.
 
 ## Build configuration (heroku-16)
