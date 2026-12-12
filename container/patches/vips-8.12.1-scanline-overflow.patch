@@ -1,0 +1,157 @@
+diff -ru a/libvips/iofuncs/generate.c b/libvips/iofuncs/generate.c
+--- a/libvips/iofuncs/generate.c
++++ b/libvips/iofuncs/generate.c
+@@ -375,6 +375,9 @@
+ vips_image_pipeline_array( VipsImage *image, 
+ 	VipsDemandStyle hint, VipsImage **in )
+ {
++	if( !vips_object_sanity( VIPS_OBJECT( image ) ) )
++		return( -1 );
++
+ 	/* This function can be called more than once per output image. For
+ 	 * example, jpeg header load will call this once on ->out to set the
+ 	 * default hint, then later call it again to connect the output image
+@@ -679,7 +682,9 @@
+ 	VIPS_DEBUG_MSG( "vips_image_generate: %p\n", image ); 
+ 
+ 	g_assert( generate_fn );
+-	g_assert( vips_object_sanity( VIPS_OBJECT( image ) ) );
++
++	if( !vips_object_sanity( VIPS_OBJECT( image ) ) )
++		return( -1 );
+ 
+ 	if( !image->hint_set ) {
+ 		vips_error( "vips_image_generate", 
+diff -ru a/libvips/iofuncs/image.c b/libvips/iofuncs/image.c
+--- a/libvips/iofuncs/image.c
++++ b/libvips/iofuncs/image.c
+@@ -61,6 +61,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <limits.h>
+ #ifdef HAVE_UNISTD_H
+ #include <unistd.h>
+ #endif /*HAVE_UNISTD_H*/
+@@ -697,20 +698,48 @@
+ 		if( image->Xres < 0 || 
+ 			image->Yres < 0 ) 
+ 			vips_buf_appends( buf, "bad resolution\n" );
++
++		/* A scanline (es * bands * width) has to fit in INT_MAX, since
++		 * region strides are int, and the whole image has to fit in a
++		 * guint64 (and in a size_t for setbuf images).
++		 */
++		if( image->Xsize > 0 &&
++			image->Ysize > 0 &&
++			image->Bands > 0 &&
++			image->BandFmt >= 0 &&
++			image->BandFmt <= VIPS_FORMAT_DPCOMPLEX ) {
++			guint64 es = VIPS_IMAGE_SIZEOF_ELEMENT( image );
++			guint64 ps, ls, sizeof_image;
++
++			if( !g_uint64_checked_mul( &ps, es, image->Bands ) ||
++				!g_uint64_checked_mul( &ls, ps, image->Xsize ) ||
++				ls >= INT_MAX ||
++				!g_uint64_checked_mul( &sizeof_image, 
++					ls, image->Ysize ) ||
++				(image->dtype == VIPS_IMAGE_SETBUF &&
++					sizeof_image > G_MAXSIZE - 16) )
++				vips_buf_appends( buf, "dimension overflow\n" );
++		}
+ 	}
+ 
+-	/* Must lock around inter-image links.
++	/* These checks are expensive -- only do in leakcheck mode.
+ 	 */
+-	g_mutex_lock( vips__global_lock );
++	if( vips__leak ) {
++		/* Must lock around inter-image links.
++		 */
++		g_mutex_lock( vips__global_lock );
+ 
+-	if( vips_slist_map2( image->upstream, 
+-		(VipsSListMap2Fn) vips_image_sanity_upstream, image, NULL ) )
+-		vips_buf_appends( buf, "upstream broken\n" );
+-	if( vips_slist_map2( image->downstream, 
+-		(VipsSListMap2Fn) vips_image_sanity_downstream, image, NULL ) )
+-		vips_buf_appends( buf, "downstream broken\n" );
++		if( vips_slist_map2( image->upstream, 
++			(VipsSListMap2Fn) vips_image_sanity_upstream, 
++			image, NULL ) )
++			vips_buf_appends( buf, "upstream broken\n" );
++		if( vips_slist_map2( image->downstream, 
++			(VipsSListMap2Fn) vips_image_sanity_downstream, 
++			image, NULL ) )
++			vips_buf_appends( buf, "downstream broken\n" );
+ 
+-	g_mutex_unlock( vips__global_lock );
++		g_mutex_unlock( vips__global_lock );
++	}
+ 
+ 	VIPS_OBJECT_CLASS( vips_image_parent_class )->sanity( object, buf );
+ }
+@@ -3125,7 +3154,8 @@
+ int
+ vips_image_write_prepare( VipsImage *image )
+ {
+-	g_assert( vips_object_sanity( VIPS_OBJECT( image ) ) );
++	if( !vips_object_sanity( VIPS_OBJECT( image ) ) )
++		return( -1 );
+ 
+ 	if( image->Xsize <= 0 || 
+ 		image->Ysize <= 0 || 
+@@ -3386,7 +3416,8 @@
+ {	
+ 	VipsImage *t1;
+ 
+-	g_assert( vips_object_sanity( VIPS_OBJECT( image ) ) );
++	if( !vips_object_sanity( VIPS_OBJECT( image ) ) )
++		return( -1 );
+ 
+ #ifdef DEBUG_IO
+ 	printf( "vips_image_wio_input: wio input for %s\n", 
+@@ -3613,7 +3644,8 @@
+ int
+ vips_image_pio_input( VipsImage *image )
+ {
+-	g_assert( vips_object_sanity( VIPS_OBJECT( image ) ) );
++	if( !vips_object_sanity( VIPS_OBJECT( image ) ) )
++		return( -1 );
+ 
+ #ifdef DEBUG_IO
+ 	printf( "vips_image_pio_input: enabling partial input for %s\n", 
+diff -ru a/libvips/iofuncs/object.c b/libvips/iofuncs/object.c
+--- a/libvips/iofuncs/object.c
++++ b/libvips/iofuncs/object.c
+@@ -473,7 +473,7 @@
+ 	VipsBuf buf = VIPS_BUF_STATIC( str );
+ 
+ 	if( !object ) {
+-		printf( "vips_object_sanity: null object\n" );
++		vips_error( "vips_object_sanity", "%s", _( "null object" ) );
+ 
+ 		return( FALSE );
+ 	}
+@@ -481,9 +481,8 @@
+ 	class = VIPS_OBJECT_GET_CLASS( object );
+ 	class->sanity( object, &buf );
+ 	if( !vips_buf_is_empty( &buf ) ) {
+-		printf( "sanity failure: " );
+-		vips_object_print_name( object );
+-		printf( " %s\n", vips_buf_all( &buf ) );
++		vips_error( class->nickname,
++			_( "sanity failure: %s" ), vips_buf_all( &buf ) );
+ 
+ 		return( FALSE );
+ 	}
+@@ -1456,6 +1455,9 @@
+ 	(void) vips_argument_map( object,
+ 		vips_object_check_required, &result, &iomask );
+ 
++	if( !vips_object_sanity( object ) )
++		return( -1 );
++
+ 	return( result );
+ }
+ 
