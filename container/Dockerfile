@@ -100,12 +100,18 @@ RUN wget ${HEIF_URL}/v${HEIF_VERSION}/libheif-${HEIF_VERSION}.tar.gz \
   && make V=0 \
   && make install
 
-ARG VIPS_VERSION=8.10.5
+ARG VIPS_VERSION=8.12.1
 ARG VIPS_URL=https://github.com/libvips/libvips/releases/download
+
+# security fixes backported from later libvips releases, see patches/
+COPY patches /usr/local/src/patches
 
 RUN wget ${VIPS_URL}/v${VIPS_VERSION}/vips-${VIPS_VERSION}.tar.gz \
   && tar xzf vips-${VIPS_VERSION}.tar.gz \
   && cd vips-${VIPS_VERSION} \
+  && for p in /usr/local/src/patches/vips-${VIPS_VERSION}-*.patch; do \
+       [ -e "$p" ] || continue; patch -p1 < "$p" || exit 1; \
+     done \
   && ./configure --prefix=$VIPS_PREFIX \
   && make V=0 \
   && make install
