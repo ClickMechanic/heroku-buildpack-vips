@@ -1,0 +1,18 @@
+--- a/libvips/foreign/svgload.c
++++ b/libvips/foreign/svgload.c
+@@ -196,6 +196,15 @@
+                         haystack_char = 
+ 				g_utf8_find_next_char( haystack_char, 
+ 					haystack_start + len_bytes );
++
++                        /* End of haystack. There can't be a complete needle
++                         * anywhere.
++                         */
++                        if( haystack_char == NULL )
++                                return( NULL );
++
++                        /* needle_char will never be NULL.
++                         */
+                         needle_char = 
+ 				g_utf8_find_next_char( needle_char, NULL );
+                 }

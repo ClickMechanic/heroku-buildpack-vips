@@ -3,6 +3,10 @@ FROM heroku/heroku:$STACK_VERSION
 
 ENV DEBIAN_FRONTEND noninteractive
 
+# the stack images still list apt.postgresql.org, which no longer serves these
+# releases and makes apt-get update fail; nothing here needs it
+RUN sed -i '/apt\.postgresql\.org/d' /etc/apt/sources.list
+
 # useful build tools ... we need gtk-doc to build orc, since they don't ship
 # pre-baked tarballs
 RUN apt-get update && apt-get install -y \
@@ -49,9 +53,9 @@ ENV PKG_CONFIG_PATH=$VIPS_PREFIX/lib/pkgconfig
 WORKDIR /usr/local/src
 
 ARG GIFLIB_VERSION=5.1.4
-ARG GIFLIB_URL=http://downloads.sourceforge.net/project/giflib
+ARG GIFLIB_URL=http://archive.ubuntu.com/ubuntu/pool/main/g/giflib
 
-RUN wget ${GIFLIB_URL}/giflib-$GIFLIB_VERSION.tar.bz2 \
+RUN wget -O giflib-${GIFLIB_VERSION}.tar.bz2 ${GIFLIB_URL}/giflib_$GIFLIB_VERSION.orig.tar.bz2 \
   && tar xf giflib-${GIFLIB_VERSION}.tar.bz2 \
   && cd giflib-${GIFLIB_VERSION} \
   && ./configure --prefix=$VIPS_PREFIX \
@@ -100,12 +104,17 @@ RUN wget ${HEIF_URL}/v${HEIF_VERSION}/libheif-${HEIF_VERSION}.tar.gz \
   && make V=0 \
   && make install
 
-ARG VIPS_VERSION=8.10.5
+ARG VIPS_VERSION=8.12.1
 ARG VIPS_URL=https://github.com/libvips/libvips/releases/download
+
+# libvips before 8.14.4 can dereference a null pointer while sniffing a
+# malformed header for SVG; backport the upstream end-of-buffer check
+COPY vips-svg-sniff-null-check.patch /usr/local/src/
 
 RUN wget ${VIPS_URL}/v${VIPS_VERSION}/vips-${VIPS_VERSION}.tar.gz \
   && tar xzf vips-${VIPS_VERSION}.tar.gz \
   && cd vips-${VIPS_VERSION} \
+  && patch -p1 < /usr/local/src/vips-svg-sniff-null-check.patch \
   && ./configure --prefix=$VIPS_PREFIX \
   && make V=0 \
   && make install
