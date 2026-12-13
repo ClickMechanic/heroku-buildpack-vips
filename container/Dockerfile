@@ -93,9 +93,15 @@ RUN wget ${DE265_URL}/v${DE265_VERSION}/libde265-${DE265_VERSION}.tar.gz \
 ARG HEIF_VERSION=1.10.0
 ARG HEIF_URL=https://github.com/strukturag/libheif/releases/download
 
+# libheif 1.10.0 writes past the canvas when an overlay item with an alpha
+# plane has a negative offset. Newer libheif releases need a C++20 compiler,
+# which the older Heroku stacks don't have, so patch the bounds instead.
+COPY libheif-overlay-bounds.patch /usr/local/src/
+
 RUN wget ${HEIF_URL}/v${HEIF_VERSION}/libheif-${HEIF_VERSION}.tar.gz \
   && tar xf libheif-${HEIF_VERSION}.tar.gz \
   && cd libheif-${HEIF_VERSION} \
+  && patch -p1 < /usr/local/src/libheif-overlay-bounds.patch \
   && ./configure --prefix=$VIPS_PREFIX \
   && make V=0 \
   && make install

@@ -1,0 +1,106 @@
+--- a/libheif/heif_image.cc
++++ b/libheif/heif_image.cc
+@@ -22,6 +22,7 @@
+ #include "heif_image.h"
+ #include "heif_colorconversion.h"
+ 
++#include <algorithm>
+ #include <cassert>
+ #include <cstring>
+ 
+@@ -800,65 +801,56 @@
+     assert(out_w >= 0);
+     assert(out_h >= 0);
+ 
+-    // overlay image extends past the right border -> cut width for copy
+-    if (dx + in_w > out_w) {
+-      in_w = out_w - dx;
+-    }
+-
+-    // overlay image extends past the bottom border -> cut height for copy
+-    if (dy + in_h > out_h) {
+-      in_h = out_h - dy;
+-    }
+-
+-    // overlay image completely outside right or bottom border -> do not copy
+-    if (in_w < 0 || in_h < 0) {
++    if (has_alpha &&
++        (overlay->get_width(heif_channel_Alpha) < in_w ||
++         overlay->get_height(heif_channel_Alpha) < in_h)) {
+       return Error(heif_error_Invalid_input,
+-                   heif_suberror_Overlay_image_outside_of_canvas,
+-                   "Overlay image outside of right or bottom canvas border");
++                   heif_suberror_Invalid_overlay_data,
++                   "Overlay alpha plane is smaller than the overlay image");
+     }
+ 
++    // Offsets are untrusted 32-bit values, so clip in 64 bits to avoid overflow.
++    // (in_x0, in_y0) is the first source pixel inside the canvas and
++    // (out_x0, out_y0) is where it lands on the canvas.
++    int64_t in_x0 = 0;
++    int64_t in_y0 = 0;
++    int64_t out_x0 = dx;
++    int64_t out_y0 = dy;
+ 
+-    // calculate top-left point where to start copying in source and destination
+-    int in_x0 = 0;
+-    int in_y0 = 0;
+-    int out_x0 = dx;
+-    int out_y0 = dy;
+-
+-    // overlay image started outside of left border
+-    // -> move start into the image and start at left output column
+     if (dx < 0) {
+-      in_x0 = -dx;
++      in_x0 = -(int64_t) dx;
+       out_x0 = 0;
+     }
+ 
+-    // overlay image started outside of top border
+-    // -> move start into the image and start at top output row
+     if (dy < 0) {
+-      in_y0 = -dy;
++      in_y0 = -(int64_t) dy;
+       out_y0 = 0;
+     }
+ 
+-    // if overlay image is completely outside at left border, do not copy anything.
+-    if (in_w <= in_x0 ||
+-        in_h <= in_y0) {
++    int64_t copy_w = std::min<int64_t>(in_w - in_x0, out_w - out_x0);
++    int64_t copy_h = std::min<int64_t>(in_h - in_y0, out_h - out_y0);
++
++    if (copy_w <= 0 || copy_h <= 0) {
+       return Error(heif_error_Invalid_input,
+                    heif_suberror_Overlay_image_outside_of_canvas,
+-                   "Overlay image outside of left or top canvas border");
++                   "Overlay image outside of canvas");
+     }
+ 
+-    for (int y = in_y0; y < in_h; y++) {
++    for (int64_t y = 0; y < copy_h; y++) {
++      uint8_t* out_row = out_p + (out_y0 + y) * out_stride + out_x0;
++      const uint8_t* in_row = in_p + (in_y0 + y) * in_stride + in_x0;
++
+       if (!has_alpha) {
+-        memcpy(out_p + out_x0 + (out_y0 + y - in_y0) * out_stride,
+-               in_p + in_x0 + y * in_stride,
+-               in_w - in_x0);
++        memcpy(out_row, in_row, (size_t) copy_w);
+       }
+       else {
+-        for (int x = in_x0; x < in_w; x++) {
+-          uint8_t* outptr = &out_p[out_x0 + (out_y0 + y - in_y0) * out_stride + x];
+-          uint8_t in_val = in_p[in_x0 + y * in_stride + x];
+-          uint8_t alpha_val = alpha_p[in_x0 + y * in_stride + x];
++        const uint8_t* alpha_row = alpha_p + (in_y0 + y) * alpha_stride + in_x0;
++
++        for (int64_t x = 0; x < copy_w; x++) {
++          uint8_t in_val = in_row[x];
++          uint8_t alpha_val = alpha_row[x];
+ 
+-          *outptr = (uint8_t) ((in_val * alpha_val + *outptr * (255 - alpha_val)) / 255);
++          out_row[x] = (uint8_t) ((in_val * alpha_val + out_row[x] * (255 - alpha_val)) / 255);
+         }
+       }
+     }
