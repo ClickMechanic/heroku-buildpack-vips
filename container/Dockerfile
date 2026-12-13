@@ -79,12 +79,17 @@ RUN wget ${GSF_URL}/${GSF_VERSION%.*}/libgsf-$GSF_VERSION.tar.xz \
   && make V=0 \
   && make install
 
-ARG DE265_VERSION=1.0.8
+ARG DE265_VERSION=1.0.16
 ARG DE265_URL=https://github.com/strukturag/libde265/releases/download
+
+# skip SAO on picture areas whose slice header is missing, as libde265 already
+# does for deblocking, so malformed HEIC files can't crash the decoder
+COPY patches/libde265-sao-null-slice-header.patch /usr/local/src/
 
 RUN wget ${DE265_URL}/v${DE265_VERSION}/libde265-${DE265_VERSION}.tar.gz \
   && tar xf libde265-${DE265_VERSION}.tar.gz \
   && cd libde265-${DE265_VERSION} \
+  && patch -p1 < ../libde265-sao-null-slice-header.patch \
   && ./autogen.sh \
   && ./configure --prefix=$VIPS_PREFIX \
   && make V=0 \

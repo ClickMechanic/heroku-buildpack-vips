@@ -1,0 +1,41 @@
+diff -ru a/libde265/sao.cc b/libde265/sao.cc
+--- a/libde265/sao.cc
++++ b/libde265/sao.cc
+@@ -53,7 +53,9 @@
+   const int width  = img->get_width(cIdx);
+   const int height = img->get_height(cIdx);
+ 
+-  const int ctbSliceAddrRS = img->get_SliceHeader(xC,yC)->SliceAddrRS;
++  const slice_segment_header* ctbSliceHeader = img->get_SliceHeader(xC,yC);
++  if (ctbSliceHeader==NULL) { return; }
++  const int ctbSliceAddrRS = ctbSliceHeader->SliceAddrRS;
+ 
+   const int picWidthInCtbs = sps->PicWidthInCtbsY;
+   const int chromashiftW = sps->get_chroma_shift_W(cIdx);
+@@ -140,16 +142,19 @@
+             if (sliceHeader==NULL) { return; }
+ 
+             int sliceAddrRS = sliceHeader->SliceAddrRS;
+-            if (sliceAddrRS <  ctbSliceAddrRS &&
+-                img->get_SliceHeader((xC+i)<<chromashiftW,
+-                                     (yC+j)<<chromashiftH)->slice_loop_filter_across_slices_enabled_flag==0) {
+-              edgeIdx=0;
+-              break;
++            if (sliceAddrRS <  ctbSliceAddrRS) {
++              slice_segment_header* curSliceHeader = img->get_SliceHeader((xC+i)<<chromashiftW,
++                                                                          (yC+j)<<chromashiftH);
++              if (curSliceHeader==NULL) { return; }
++
++              if (curSliceHeader->slice_loop_filter_across_slices_enabled_flag==0) {
++                edgeIdx=0;
++                break;
++              }
+             }
+ 
+             if (sliceAddrRS >  ctbSliceAddrRS &&
+-                img->get_SliceHeader(xS<<chromashiftW,
+-                                     yS<<chromashiftH)->slice_loop_filter_across_slices_enabled_flag==0) {
++                sliceHeader->slice_loop_filter_across_slices_enabled_flag==0) {
+               edgeIdx=0;
+               break;
+             }
