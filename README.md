@@ -23,6 +23,10 @@ support via poppler. In order to use this buildpack, you must install these pack
 
 The easiest way to do this is using the heroku apt buildpack.
 
+SVG loading is only enabled on heroku-20. The librsvg that ships with heroku-16
+and heroku-18 (2.40) does not limit how many internal references one SVG may
+resolve, so a small, untrusted SVG can keep a dyno busy until it is killed.
+
 This buildpack was put together with the help of John Cupitt, the creator of
 libvips. He was invaluable in my efforts to get a working libvips installation
 with pdf support on heroku. Thank you John!
@@ -83,7 +87,7 @@ HEIC/AVIF load/save with libheif: yes (dynamic module: no)
 WebP load/save with libwebp: no
 PDF load with PDFium:  no
 PDF load with poppler-glib: yes (dynamic module: no)
-SVG load with librsvg-2.0: yes
+SVG load with librsvg-2.0: no
 EXR load with OpenEXR: no
 OpenSlide load: no (dynamic module: no)
 Matlab load with matio: no
@@ -129,7 +133,7 @@ HEIC/AVIF load/save with libheif: yes (dynamic module: no)
 WebP load/save with libwebp: yes
 PDF load with PDFium:  no
 PDF load with poppler-glib: yes (dynamic module: no)
-SVG load with librsvg-2.0: yes
+SVG load with librsvg-2.0: no
 EXR load with OpenEXR: no
 OpenSlide load: no (dynamic module: no)
 Matlab load with matio: no
