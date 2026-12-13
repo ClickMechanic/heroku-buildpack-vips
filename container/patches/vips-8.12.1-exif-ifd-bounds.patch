@@ -1,0 +1,25 @@
+--- a/libvips/foreign/exif.c
++++ b/libvips/foreign/exif.c
+@@ -1194,12 +1194,17 @@
+ 		return( NULL ); 
+ 	}
+ 
++	/* ifd indexes ed->ifd[], so it must be range-checked. Parse it
++	 * ourselves rather than with atoi() so huge numbers can't overflow.
++	 */
+ 	p = field + strlen( "exif-ifd" );
+-	ifd = atoi( p ); 
+-
+-	for( ; isdigit( *p ); p++ )
+-		;
+-	if( *p != '-' ) {
++	for( ifd = 0; isdigit( *p ); p++ ) {
++		ifd = ifd * 10 + (*p - '0');
++		if( ifd >= EXIF_IFD_COUNT )
++			break;
++	}
++	if( ifd >= EXIF_IFD_COUNT ||
++		*p != '-' ) {
+ 		g_warning( _( "bad exif meta \"%s\"" ), field );
+ 		return( NULL ); 
+ 	}
