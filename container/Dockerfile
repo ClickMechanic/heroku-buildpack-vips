@@ -3,6 +3,13 @@ FROM heroku/heroku:$STACK_VERSION
 
 ENV DEBIAN_FRONTEND noninteractive
 
+# apt.postgresql.org no longer serves xenial or bionic, and nothing here needs
+# its packages
+ARG STACK_VERSION
+RUN if [ "$STACK_VERSION" -lt 20 ]; then \
+    sed -i '/apt\.postgresql\.org/d' /etc/apt/sources.list; \
+  fi
+
 # useful build tools ... we need gtk-doc to build orc, since they don't ship
 # pre-baked tarballs
 RUN apt-get update && apt-get install -y \
@@ -27,7 +34,6 @@ RUN apt-get update && apt-get install -y \
 RUN apt-get update && apt-get install -y \
   glib-2.0-dev \
   libexpat-dev \
-  librsvg2-dev \
   libpng-dev \
   libjpeg-dev \
   libtiff5-dev \
@@ -37,6 +43,15 @@ RUN apt-get update && apt-get install -y \
   libfftw3-dev \
   libpoppler-glib-dev \
   libwebp-dev
+
+# librsvg before 2.46 (heroku-16 ships 2.40.13, heroku-18 ships 2.40.20) has
+# no limit on how many internal references one SVG may resolve, so a small
+# document with nested <use> or pattern references renders forever. Only link
+# SVG support where the stack's librsvg enforces that limit.
+ARG STACK_VERSION
+RUN if [ "$STACK_VERSION" -ge 20 ]; then \
+    apt-get update && apt-get install -y librsvg2-dev; \
+  fi
 
 # build our stack to this prefix
 ARG VIPS_PREFIX=/usr/local/vips
@@ -106,7 +121,8 @@ ARG VIPS_URL=https://github.com/libvips/libvips/releases/download
 RUN wget ${VIPS_URL}/v${VIPS_VERSION}/vips-${VIPS_VERSION}.tar.gz \
   && tar xzf vips-${VIPS_VERSION}.tar.gz \
   && cd vips-${VIPS_VERSION} \
-  && ./configure --prefix=$VIPS_PREFIX \
+  && if [ "$STACK_VERSION" -ge 20 ]; then RSVG=--with-rsvg; else RSVG=--without-rsvg; fi \
+  && ./configure --prefix=$VIPS_PREFIX $RSVG \
   && make V=0 \
   && make install
 
